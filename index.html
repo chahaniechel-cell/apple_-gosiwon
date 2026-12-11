@@ -9434,167 +9434,65 @@
             if (!ctx) ctx = new AudioCtx();
             if (ctx.state === 'suspended') ctx.resume();
             const now = ctx.currentTime;
-            const osc = ctx.createOscillator();
-            const gain = ctx.createGain();
-            osc.connect(gain);
-            gain.connect(ctx.destination);
 
-            if (type === 'flip') {
-              osc.type = 'triangle';
-              osc.frequency.setValueAtTime(320, now);
-              osc.frequency.exponentialRampToValueAtTime(640, now + 0.08);
-              gain.gain.setValueAtTime(0.12, now);
-              gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
-              osc.start(now); osc.stop(now + 0.09);
-            } else if (type === 'wood') {
-              osc.type = 'square';
-              osc.frequency.setValueAtTime(210, now);
-              osc.frequency.exponentialRampToValueAtTime(95, now + 0.07);
-              gain.gain.setValueAtTime(0.14, now);
-              gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
-              osc.start(now); osc.stop(now + 0.08);
-            } else if (type === 'train') {
-              osc.type = 'sawtooth';
-              osc.frequency.setValueAtTime(440, now);
-              osc.frequency.setValueAtTime(554, now + 0.08);
-              gain.gain.setValueAtTime(0.1, now);
-              gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
-              osc.start(now); osc.stop(now + 0.18);
-            } else if (type === 'crash') {
-              osc.type = 'sawtooth';
-              osc.frequency.setValueAtTime(160, now);
-              osc.frequency.exponentialRampToValueAtTime(42, now + 0.45);
-              gain.gain.setValueAtTime(0.22, now);
-              gain.gain.exponentialRampToValueAtTime(0.001, now + 0.46);
-              osc.start(now); osc.stop(now + 0.46);
-            } else if (type === 'yut_wood') {
-              // 윷가락 나무 부딪히는 다중 타격음 (탁-탁-탁-탁)
-              [0, 0.055, 0.115, 0.175].forEach((delay, idx) => {
-                const o = ctx.createOscillator();
-                const g = ctx.createGain();
-                o.type = 'triangle';
-                o.frequency.setValueAtTime(340 - idx * 32, now + delay);
-                o.frequency.exponentialRampToValueAtTime(110, now + delay + 0.055);
-                g.gain.setValueAtTime(0.18, now + delay);
-                g.gain.exponentialRampToValueAtTime(0.001, now + delay + 0.06);
-                o.connect(g); g.connect(ctx.destination);
-                o.start(now + delay); o.stop(now + delay + 0.065);
-              });
-              return;
-            } else if (type === 'jenga_pull') {
-              // 블록 뺄 때 '휙!' 바람소리 (필터 스윕 화이트 노이즈)
-              const dur = 0.24;
-              const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
-              const data = buf.getChannelData(0);
-              for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1);
-              const noise = ctx.createBufferSource();
-              noise.buffer = buf;
+            // 순수 어쿠스틱 타격 노이즈 생성기 (기계음 오실레이터 0%)
+            const strike = (delay, freq, q, dur, vol, decayPow = 3.0) => {
+              const len = Math.max(1, Math.floor(ctx.sampleRate * dur));
+              const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+              const d = buf.getChannelData(0);
+              for (let i = 0; i < len; i++) {
+                d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, decayPow);
+              }
+              const src = ctx.createBufferSource();
+              src.buffer = buf;
               const bp = ctx.createBiquadFilter();
               bp.type = 'bandpass';
-              bp.Q.setValueAtTime(2.6, now);
-              bp.frequency.setValueAtTime(340, now);
-              bp.frequency.exponentialRampToValueAtTime(2200, now + 0.09);
-              bp.frequency.exponentialRampToValueAtTime(480, now + dur);
-              const ng = ctx.createGain();
-              ng.gain.setValueAtTime(0.001, now);
-              ng.gain.linearRampToValueAtTime(0.28, now + 0.05);
-              ng.gain.exponentialRampToValueAtTime(0.001, now + dur);
-              noise.connect(bp); bp.connect(ng); ng.connect(ctx.destination);
-              noise.start(now); noise.stop(now + dur);
-              return;
-            } else if (type === 'jenga_stack_hit') {
-              // 블록 쌓일 때 묵직한 목재 착지음 + 볼링핀 부딪힘 공명음
-              const thud = ctx.createOscillator();
-              const tg = ctx.createGain();
-              thud.type = 'triangle';
-              thud.frequency.setValueAtTime(145, now);
-              thud.frequency.exponentialRampToValueAtTime(52, now + 0.14);
-              tg.gain.setValueAtTime(0.24, now);
-              tg.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
-              thud.connect(tg); tg.connect(ctx.destination);
-              thud.start(now); thud.stop(now + 0.16);
+              bp.frequency.setValueAtTime(freq, now + delay);
+              bp.Q.setValueAtTime(q, now + delay);
+              const g = ctx.createGain();
+              g.gain.setValueAtTime(vol, now + delay);
+              g.gain.exponentialRampToValueAtTime(0.001, now + delay + dur);
+              src.connect(bp); bp.connect(g); g.connect(ctx.destination);
+              src.start(now + delay);
+              src.stop(now + delay + dur + 0.005);
+            };
 
-              [0.015, 0.055, 0.10].forEach((d, idx) => {
-                const o = ctx.createOscillator();
-                const g = ctx.createGain();
-                o.type = 'triangle';
-                o.frequency.setValueAtTime(520 - idx * 85, now + d);
-                o.frequency.exponentialRampToValueAtTime(210, now + d + 0.08);
-                g.gain.setValueAtTime(0.14, now + d);
-                g.gain.exponentialRampToValueAtTime(0.001, now + d + 0.085);
-                o.connect(g); g.connect(ctx.destination);
-                o.start(now + d); o.stop(now + d + 0.09);
-              });
-              return;
-            } else if (type === 'jenga_drop') {
-              // 무너질 때 볼링공이 핀을 쓰러뜨리는 묵직한 타격 + 연쇄 핀 산란 음향
-              const ball = ctx.createOscillator();
-              const bg = ctx.createGain();
-              ball.type = 'sine';
-              ball.frequency.setValueAtTime(105, now);
-              ball.frequency.exponentialRampToValueAtTime(34, now + 0.28);
-              bg.gain.setValueAtTime(0.32, now);
-              bg.gain.exponentialRampToValueAtTime(0.001, now + 0.30);
-              ball.connect(bg); bg.connect(ctx.destination);
-              ball.start(now); ball.stop(now + 0.31);
+            // 바둑돌 놓는 소리 (탁!)
+            const playGoStone = (delay = 0, vol = 0.6) => {
+              strike(delay, 920, 5.2, 0.032, vol, 3.6);
+              strike(delay + 0.002, 1950, 4.0, 0.02, vol * 0.6, 4.0);
+              strike(delay, 340, 2.5, 0.045, vol * 0.45, 2.8);
+            };
 
-              // 핀들이 연쇄적으로 쓰러지는 공명 타격음
-              const pinTimes = [0.02, 0.045, 0.075, 0.11, 0.145, 0.19, 0.24, 0.30, 0.37, 0.45, 0.54];
-              pinTimes.forEach((delay, idx) => {
-                const o = ctx.createOscillator();
-                const g = ctx.createGain();
-                o.type = idx % 2 === 0 ? 'triangle' : 'square';
-                const fStart = 760 - (idx * 34) + ((idx % 3) * 75);
-                o.frequency.setValueAtTime(Math.max(180, fStart), now + delay);
-                o.frequency.exponentialRampToValueAtTime(125, now + delay + 0.11);
-                g.gain.setValueAtTime(Math.max(0.05, 0.18 - idx * 0.011), now + delay);
-                g.gain.exponentialRampToValueAtTime(0.001, now + delay + 0.12);
-                o.connect(g); g.connect(ctx.destination);
-                o.start(now + delay); o.stop(now + delay + 0.125);
-              });
+            // 볼링공·핀 부딪히는 소리 (쿵! 타닥!)
+            const playBowlingHit = (delay = 0, vol = 0.65) => {
+              strike(delay, 130, 1.8, 0.11, vol * 0.85, 2.2);
+              strike(delay + 0.012, 540, 4.4, 0.06, vol * 0.7, 2.9);
+              strike(delay + 0.028, 1080, 4.0, 0.045, vol * 0.45, 3.2);
+            };
 
-              // 나무 핀 산란 노이즈 럼블
-              const rDur = 0.62;
-              const rBuf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * rDur), ctx.sampleRate);
-              const rData = rBuf.getChannelData(0);
-              for (let i = 0; i < rData.length; i++) rData[i] = (Math.random() * 2 - 1);
-              const rSrc = ctx.createBufferSource();
-              rSrc.buffer = rBuf;
-              const lp = ctx.createBiquadFilter();
-              lp.type = 'lowpass';
-              lp.frequency.setValueAtTime(1450, now);
-              lp.frequency.exponentialRampToValueAtTime(320, now + rDur);
-              const rgGain = ctx.createGain();
-              rgGain.gain.setValueAtTime(0.18, now);
-              rgGain.gain.exponentialRampToValueAtTime(0.001, now + rDur);
-              rSrc.connect(lp); lp.connect(rgGain); rgGain.connect(ctx.destination);
-              rSrc.start(now); rSrc.stop(now + rDur);
-              return;
-            } else if (type === 'train_chug') {
-              // 칙칙폭폭 열차 소리
-              [0, 0.09].forEach((delay, idx) => {
-                const o = ctx.createOscillator();
-                const g = ctx.createGain();
-                o.type = 'sawtooth';
-                o.frequency.setValueAtTime(idx === 0 ? 150 : 120, now + delay);
-                o.frequency.exponentialRampToValueAtTime(65, now + delay + 0.07);
-                g.gain.setValueAtTime(0.12, now + delay);
-                g.gain.exponentialRampToValueAtTime(0.001, now + delay + 0.075);
-                o.connect(g); g.connect(ctx.destination);
-                o.start(now + delay); o.stop(now + delay + 0.08);
-              });
-              return;
+            if (type === 'flip' || type === 'jenga_select' || type === 'move' || type === 'step') {
+              playGoStone(0, 0.62);
+            } else if (type === 'wood' || type === 'yut_wood') {
+              [0, 0.06, 0.125, 0.19].forEach((d, idx) => playGoStone(d, 0.56 - idx * 0.06));
+            } else if (type === 'jenga_pull') {
+              playGoStone(0, 0.45);
+              strike(0.02, 680, 2.4, 0.12, 0.25, 1.8);
+            } else if (type === 'jenga_stack_hit' || type === 'train') {
+              playBowlingHit(0, 0.65);
             } else if (type === 'win') {
-              [523.25, 659.25, 783.99, 1046.5].forEach((freq, idx) => {
-                const o = ctx.createOscillator();
-                const g = ctx.createGain();
-                o.type = 'triangle';
-                o.frequency.setValueAtTime(freq, now + idx * 0.08);
-                g.gain.setValueAtTime(0.14, now + idx * 0.08);
-                g.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.08 + 0.22);
-                o.connect(g); g.connect(ctx.destination);
-                o.start(now + idx * 0.08); o.stop(now + idx * 0.08 + 0.22);
+              // 바둑돌 2연타 + 볼링 핀 스트라이크 타격
+              playGoStone(0, 0.55);
+              playGoStone(0.08, 0.62);
+              playBowlingHit(0.16, 0.68);
+            } else if (type === 'crash' || type === 'jenga_drop') {
+              // 볼링공 강타 + 핀 연쇄 충돌음
+              playBowlingHit(0, 0.75);
+              [0.05, 0.09, 0.135, 0.185, 0.24, 0.30, 0.37].forEach((d, idx) => {
+                strike(d, 480 + (idx % 3) * 180, 4.5, 0.055, Math.max(0.18, 0.55 - idx * 0.05), 2.8);
               });
+            } else {
+              playGoStone(0, 0.5);
             }
           } catch (e) {}
         }
@@ -9607,7 +9505,7 @@
         5: 6, 6: 7, 7: 8, 8: 9, 9: 10,
         10: 11, 11: 12, 12: 13, 13: 14, 14: 15,
         15: 16, 16: 17, 17: 18, 18: 19, 19: 20, 20: 20,
-        21: 22, 22: 23, 23: 27, 24: 15,
+        21: 22, 22: 23, 23: 24, 24: 15,
         25: 26, 26: 23, 27: 28, 28: 20
       };
 
@@ -10031,6 +9929,7 @@
           rg.collapsed = false;
           rg.pendingJengaBlockId = null;
           rg.jengaFreePulls = 0;
+          rg.jengaPenaltyCount = 0;
         }
       }
 
@@ -10164,8 +10063,7 @@
               <canvas id="ca-real-game-canvas"></canvas>
               <div id="ca-jenga-center-msg" class="ca-jenga-center-notice" aria-live="polite"></div>
             </div>
-            ${bottomControls}
-            <div id="ca-rg-qdrawer" class="ca-game-qdrawer" style="display:none;"></div>
+            ${rg.mode === 'jenga' ? `<div id="ca-rg-qdrawer" class="ca-game-qdrawer" style="display:none;"></div>${bottomControls}` : `${bottomControls}<div id="ca-rg-qdrawer" class="ca-game-qdrawer" style="display:none;"></div>`}
           </div>
         `;
 
@@ -10202,8 +10100,32 @@
           }
           const isChoosing = (rg.yutPhase === 'turtle_choose' && !rg.isOver);
 
+          const activeOnBoard = rg.turtleTeam.filter(p => !p.finished && !p.eliminated && p.pos > 0);
+          const posStacks = {};
+          activeOnBoard.forEach(p => { (posStacks[p.pos] = posStacks[p.pos] || []).push(p); });
+          const stackedGroup = Object.values(posStacks).find(g => g.length >= 2);
+          const hasStacked = Boolean(stackedGroup);
           const newBtn = $('ca-yut-act-new');
-          if (newBtn) newBtn.disabled = !isChoosing;
+          if (newBtn) {
+            newBtn.disabled = !(isChoosing && hasStacked);
+            if (hasStacked) {
+              newBtn.textContent = `🐢엎은말(${stackedGroup.length})`;
+              newBtn.style.background = isChoosing
+                ? 'linear-gradient(135deg, #f59e0b, #d97706)'
+                : 'linear-gradient(135deg, #b45309, #92400e)';
+              newBtn.style.borderColor = '#fde047';
+              newBtn.style.boxShadow = isChoosing
+                ? '0 0 12px rgba(250, 204, 21, 0.9), 0 0 0 1.5px #fde047'
+                : '0 0 6px rgba(250, 204, 21, 0.45)';
+              newBtn.style.opacity = isChoosing ? '1' : '0.82';
+            } else {
+              newBtn.textContent = '🐢엎은말';
+              newBtn.style.background = 'linear-gradient(135deg,#7c3aed,#6d28d9)';
+              newBtn.style.borderColor = '#a78bfa';
+              newBtn.style.boxShadow = 'none';
+              newBtn.style.opacity = '0.35';
+            }
+          }
           const sumBtn = $('ca-yut-mode-sum');
           const eachBtn = $('ca-yut-mode-each');
           const multiSteps = (rg.yutPendingSteps && rg.yutPendingSteps.length >= 2);
@@ -10430,6 +10352,7 @@
         };
         rg.blocks.push(newBlock);
         rg.jengaTowerHeight = Math.max(rg.jengaTowerHeight || 180, newBlock.stackY + v.bh + 14);
+        rg.jengaPenaltyCount = (rg.jengaPenaltyCount || 0) + 1;
         rg.wobbleVel += (Math.random() - 0.5) * 1.4;
         rg.stability = Math.max(15, rg.stability - 6);
         return newBlock;
@@ -10498,14 +10421,32 @@
             }
           }
         } else {
-          SoundFX.play('crash');
+          if (rg.mode === 'jenga') SoundFX.play('jenga_stack_hit');
+          else SoundFX.play('crash');
           recordWrongQuestion(rg.qObj?.certName, rg.qObj);
           bonusMsg = `❌ 오답! 정답은 ${rg.qObj.ans + 1}번입니다.`;
           if (rg.mode === 'jenga') {
             rg.pendingJengaBlockId = null;
             const added = addTopJengaBlockOnWrong();
-            bonusMsg += ` (오답 → 맨 위에 ${added.shapeTag} 블록 [기출${added.id + 1}]이 3초간 천천히 쌓입니다!)`;
-            showJengaCenterMsg('❌ 오답입니다!', `정답 ${rg.qObj.ans + 1}번 · 맨 위에 ${added.shapeTag} 블록 [기출${added.id + 1}]이 3초간 쌓입니다.`, 3000);
+            const penCnt = rg.jengaPenaltyCount || 1;
+            if (penCnt >= 7) {
+              rg.collapsed = true;
+              rg.wobbleVel = 7.5;
+              SoundFX.play('jenga_drop');
+              rg.blocks.forEach(bl => {
+                if (!bl.pulled) {
+                  bl.vx = (Math.random() - 0.5) * 280;
+                  bl.vy = -(Math.random() * 90 + 30);
+                  bl.vrot = (Math.random() - 0.5) * 9;
+                }
+              });
+              bonusMsg += ' (오답 블록 7개 누적 → 젠가 탑이 무너졌습니다!)';
+              showJengaCenterMsg('💥 오답 블록 7개 누적!', '무게를 버티지 못해 젠가 탑이 무너졌습니다!', 3000);
+              setTimeout(() => settleRealGame(false, '오답 블록이 7개 쌓여 젠가 탑이 무너졌습니다! (-1코인)'), 550);
+            } else {
+              bonusMsg += ` (오답 ${penCnt}/7 → 맨 위에 ${added.shapeTag} 블록 [기출${added.id + 1}]이 3초간 쌓입니다!)`;
+              showJengaCenterMsg(`❌ 오답 (${penCnt}/7)`, `정답 ${rg.qObj.ans + 1}번 · 맨 위에 ${added.shapeTag} 블록이 쌓입니다. (7개 시 붕괴)`, 3000);
+            }
           }
         }
         const reachedLimit = !hasGamePaidAccess() && st.gameBonusCount >= GAME_BONUS_FREE_LIMIT;
@@ -10962,7 +10903,7 @@
             rg.qObj = getSafeGameQ();
             rg.qSolved = false;
             rg.showQuiz = true;
-            SoundFX.play('flip');
+            SoundFX.play('jenga_select');
             const d = $('ca-rg-qdrawer');
             if (d) {
               d.style.display = 'block';
