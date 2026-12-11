@@ -1639,22 +1639,6 @@
             mnemonicTip: '응력(σ) = 영률(E) × 변형률(ε) → 탄성 기본 공식 후크의 법칙!'
           }
         ],
-        beauty: [
-          { qText: '모발 바깥 비늘 보호층', aText: '모표피(큐티클)' },
-          { qText: '모발 85%·색소·탄력층', aText: '모피질(코텍스)' },
-          { qText: '펌제 환원제 대표 성분', aText: '티오글리콜산·시스테인' },
-          { qText: '표피 가장 바깥 각질형성', aText: '각질층(피부보호)' },
-          { qText: '자외선 소독기 살균파장', aText: 'UV-C 253.7nm' },
-          { qText: '미용기구 교차오염 방지', aText: '소독·미소독 분리보관' }
-        ],
-        cook_bakery: [
-          { qText: '위해요소 중점 사전관리', aText: 'HACCP(해썹)' },
-          { qText: '이스트 발효 팽창 기체', aText: '이산화탄소(CO2)' },
-          { qText: '밀가루 단백질 탄성망', aText: '글루텐(글리아딘+글루테닌)' },
-          { qText: '어패류 섭취 여름 식중독', aText: '장염비브리오균' },
-          { qText: '달걀·가금류 살모넬라 예방', aText: '75℃ 1분 이상 가열' },
-          { qText: '먼저 들어온 재료 먼저 사용', aText: '선입선출(FIFO)' }
-        ],
         env_bio_cook: [
           {
             visualKey: 'qc_fishbone',
@@ -4183,7 +4167,12 @@
       };
 
       const NO_REPEAT_Q_WINDOW = 50;
+      const NO_REPEAT_ANS_WINDOW = 35;
+      const NO_REPEAT_YR_WINDOW = 35;
       let recentQHistoryCache = null;
+      let recentYrHistoryCache = null;
+      let recentTopicHistoryCache = null;
+      let recentOptsHistoryCache = null;
 
       function getRecentQHistory() {
         if (Array.isArray(recentQHistoryCache)) return recentQHistoryCache;
@@ -4196,6 +4185,39 @@
         return recentQHistoryCache;
       }
 
+      function getRecentYrHistory() {
+        if (Array.isArray(recentYrHistoryCache)) return recentYrHistoryCache;
+        try {
+          const saved = typeof load === 'function' ? load('recent_yr_35_v1', []) : [];
+          recentYrHistoryCache = Array.isArray(saved) ? saved.slice(-NO_REPEAT_YR_WINDOW) : [];
+        } catch (e) {
+          recentYrHistoryCache = [];
+        }
+        return recentYrHistoryCache;
+      }
+
+      function getRecentTopicHistory() {
+        if (Array.isArray(recentTopicHistoryCache)) return recentTopicHistoryCache;
+        try {
+          const saved = typeof load === 'function' ? load('recent_topic_15_v1', []) : [];
+          recentTopicHistoryCache = Array.isArray(saved) ? saved.slice(-15) : [];
+        } catch (e) {
+          recentTopicHistoryCache = [];
+        }
+        return recentTopicHistoryCache;
+      }
+
+      function getRecentOptsHistory() {
+        if (Array.isArray(recentOptsHistoryCache)) return recentOptsHistoryCache;
+        try {
+          const saved = typeof load === 'function' ? load('recent_opts_6_v1', []) : [];
+          recentOptsHistoryCache = Array.isArray(saved) ? saved.slice(-6) : [];
+        } catch (e) {
+          recentOptsHistoryCache = [];
+        }
+        return recentOptsHistoryCache;
+      }
+
       function normalizeQTextForDedup(text) {
         return String(text || '')
           .replace(/^(\s*\[[^\]]+\]\s*)+/g, '')
@@ -4205,6 +4227,43 @@
           .trim();
       }
 
+      function normalizeConceptKey(text) {
+        return String(text || '')
+          .replace(/\([^)]*\)/g, '')
+          .replace(/[^가-힣a-zA-Z0-9]/g, '')
+          .toLowerCase()
+          .trim();
+      }
+
+      const Q_STOP_TOKENS = new Set([
+        '다음', '대한', '설명', '가장', '옳은', '틀린', '아닌', '것은', '무엇', '이하', '이상',
+        '경우', '관련', '기준', '원칙', '방법', '내용', '해당', '특징', '개념', '요건', '과정',
+        '에서', '으로', '이다', '하는', '위해', '통해', '때문', '이유', '정도', '상태', '구분',
+        '적용', '유지', '발생', '증가', '감소', '핵심', '표준', '기본', '실무', '기출', '문제',
+        '정답', '오답', '선지', '항목', '제도', '현상', '작용', '구조', '기능', '역할', '방식',
+        '있다', '없다', '한다', '된다', '중요', '필요', '사용', '이용', '가지', '사이', '모두'
+      ]);
+
+      function extractQuestionTokens(text) {
+        const cleaned = String(text || '')
+          .replace(/\[[^\]]*\]/g, ' ')
+          .replace(/\([^)]*\)/g, ' ');
+        const matches = cleaned.match(/[가-힣]{2,}|[a-zA-Z0-9]{2,}/g) || [];
+        const tokens = [];
+        for (const raw of matches) {
+          const t = raw.toLowerCase();
+          if (t.length < 2 || Q_STOP_TOKENS.has(t)) continue;
+          if (!tokens.includes(t)) tokens.push(t);
+        }
+        return tokens;
+      }
+
+      function extractYearRoundFromBadge(yearStr) {
+        const m = String(yearStr || '').match(/(\d{4})년\s*제(\d+)회/);
+        if (!m) return { yearNum: 0, roundNum: 0, key: '' };
+        return { yearNum: Number(m[1]), roundNum: Number(m[2]), key: `${m[1]}-${m[2]}` };
+      }
+
       function getQuestionSignature(q) {
         if (!q) return '';
         return `${q.certName || ''}::${normalizeQTextForDedup(q.q)}::${normalizeQTextForDedup(q.blankQ)}`;
@@ -4212,20 +4271,45 @@
 
       function getQuestionConceptSignature(q) {
         if (!q) return '';
-        return `${q.certName || ''}::${String(q.answerText || '').trim()}`;
+        const core = normalizeConceptKey(q.conceptKey || q.answerText || '');
+        return `${q.certName || ''}::${core || String(q.answerText || '').trim()}`;
       }
 
       function recordRecentQuestion(q) {
         const sig = getQuestionSignature(q);
-        if (!sig) return;
-        const hist = getRecentQHistory();
-        if (hist[hist.length - 1] === sig) return;
-        hist.push(sig);
-        while (hist.length > NO_REPEAT_Q_WINDOW) hist.shift();
-        recentQHistoryCache = hist;
-        try {
-          if (typeof save === 'function') save('recent_q_50_v1', hist);
-        } catch (e) {}
+        if (sig) {
+          const hist = getRecentQHistory();
+          if (hist[hist.length - 1] !== sig) {
+            hist.push(sig);
+            while (hist.length > NO_REPEAT_Q_WINDOW) hist.shift();
+            recentQHistoryCache = hist;
+            try { if (typeof save === 'function') save('recent_q_50_v1', hist); } catch (e) {}
+          }
+        }
+        const yr = extractYearRoundFromBadge(q?.year);
+        if (yr.key) {
+          const yHist = getRecentYrHistory();
+          yHist.push(yr.key);
+          while (yHist.length > NO_REPEAT_YR_WINDOW) yHist.shift();
+          recentYrHistoryCache = yHist;
+          try { if (typeof save === 'function') save('recent_yr_35_v1', yHist); } catch (e) {}
+        }
+        const topicTokens = extractQuestionTokens(`${q?.conceptKey || ''} ${q?.answerText || ''} ${normalizeQTextForDedup(q?.q)}`);
+        if (topicTokens.length) {
+          const tHist = getRecentTopicHistory();
+          tHist.push(topicTokens.slice(0, 8));
+          while (tHist.length > 15) tHist.shift();
+          recentTopicHistoryCache = tHist;
+          try { if (typeof save === 'function') save('recent_topic_15_v1', tHist); } catch (e) {}
+        }
+        const optList = Array.isArray(q?.options) ? q.options.map(o => normalizeConceptKey(o)).filter(Boolean) : [];
+        if (optList.length) {
+          const oHist = getRecentOptsHistory();
+          oHist.push(optList);
+          while (oHist.length > 6) oHist.shift();
+          recentOptsHistoryCache = oHist;
+          try { if (typeof save === 'function') save('recent_opts_6_v1', oHist); } catch (e) {}
+        }
       }
 
       // 도메인별 12종 이상 고유 핵심 개념·정답·오답 풀 (확장 문항에서도 매번 다른 개념과 선지 출제)
@@ -4263,16 +4347,13 @@
           { concept: "애국계몽운동 신민회(1907)", stem: "안창호·양기탁 등이 결성한 비밀결사 항일 단체로, 공화정 수립을 목표로 삼고 대성학교·오산학교 설립 및 만주 삼원보에 신흥강습소를 세운 단체는?", opt: "신민회", w: ["대한협회", "헌정연구회", "일진회"], exp: "일제가 조작한 105인 사건(1911)으로 국내 조직이 와해되었으나 국외 독립군 기지 건설 토대를 마련했습니다." },
           { concept: "6·10 만세운동(1926)과 광주학생항일운동(1929)", stem: "1929년 11월 나주역에서 한·일 학생 간 충돌을 계기로 발발하여 신간회의 진상조사단 파견으로 전국에 확산된 3·1 운동 이후 최대 규모 항일 학생 운동은?", opt: "광주 학생 항일 운동", w: ["6·10 만세 운동 (순종 인산일)", "원산 총파업", "암태도 소작쟁의"], exp: "매년 11월 3일은 광주학생항일운동을 기념하는 학생독립운동기념일입니다." },
           { concept: "4·19 혁명(1960)", stem: "1960년 3·15 부정선거에 반발해 마산 김주열 열사 시신 인양과 대학생·시민의 전국적 시위로 이승만 대통령 하야와 내각책임제 개헌을 이끌어낸 민주화 운동은?", opt: "4·19 혁명", w: ["5·18 민주화 운동 (1980)", "부마 민주 항쟁 (1979)", "6월 민주항쟁 (1987)"], exp: "허정 과도정부 아래 3차 개헌(양원제·내각책임제)으로 장면 내각이 출범했습니다." },
-          { concept: "5·18 민주화 운동(1980)", stem: "1980년 5월 신군부의 비상계엄 전국 확대와 무력 진압에 맞서 광주 시민과 학생들이 시민군을 조직해 항쟁한 사건으로 관련 기록물이 유네스코 세계기록유산에 등재된 운동은?", opt: "5·18 민주화 운동", w: ["4·19 혁명", "6·3 시위", "YH 무역 사건"], exp: "1997년 국가기념일로 지정되었고 관련 기록물은 2011년 유네스코 세계기록유산으로 등재되었습니다." }
+          { concept: "5·18 민주화 운동(1980)", stem: "1980년 5월 신군부의 비상계엄 전국 확대와 무력 진압에 맞서 광주 시민과 학생들이 시민군을 조직해 항쟁한 사건으로 관련 기록물이 유네스코 세계기록유산에 등재된 운동은?", opt: "5·18 민주화 운동", w: ["4·19 혁명", "6·3 시위", "YH 무역 사건"], exp: "1997년 국가기념일로 지정되었고 관련 기록물은 2011년 유네스코 세계기록유산으로 등재되었습니다." },
+          { concept: "삼국통일과 매소성·기벌포 전투", stem: "신라가 나당 연합군으로 백제와 고구려를 멸망시킨 뒤, 한반도 전체를 차지하려는 당의 야욕에 맞서 승리를 거두고 삼국통일을 완수한 결정적 전투 2곳은?", opt: "매소성 전투 · 기벌포 해전", w: ["살수 대첩 · 안시성 전투", "황산벌 전투 · 백강 전투", "귀주 대첩 · 천리장성"], exp: "신라는 문무왕 때 매소성(육지)과 기벌포(해상)에서 당군을 격퇴하고 대동강 이남을 확보했습니다." },
+          { concept: "고려 무신정권과 최충헌 교정도감", stem: "1196년 이의민을 제거하고 권력을 잡은 최충헌이 설치하여 최씨 무신정권 60여 년의 최고 권력 기구 역할을 한 관청은?", opt: "교정도감", w: ["도병마사", "중방", "정방"], exp: "최충헌은 봉사 10조를 올리고 교정도감과 사병 집단 도방을 통해 정권을 장악했습니다." },
+          { concept: "세종 4군 6진 개척", stem: "조선 세종 때 최윤덕과 김종서를 파견해 여진을 몰아내고 압록강·두만강 유역의 오늘날 한반도 국경선을 확정한 지역은?", opt: "4군 6진", w: ["강동 6주", "동북 9성", "천리장성"], exp: "최윤덕이 압록강 상류 4군을, 김종서가 두만강 하류 6진을 개척하여 북방 영토를 확정했습니다." },
+          { concept: "일제강점기 물산장려운동(1920)", stem: "1920년대 회사령 폐지와 관세 철폐 움직임 속에 '내 살림 내 것으로', '조선 사람 조선 것'을 구호로 평양에서 시작해 전국으로 확산된 실력양성운동은?", opt: "물산장려운동 (조만식 주도)", w: ["국채보상운동 (1907)", "민립대학 설립운동", "브나로드 운동"], exp: "조만식 등이 토산품 애용과 근검저축을 내세워 민족 산업 보호를 도모했습니다." }
         ],
-        mech: [
-          { qText: '응력(σ) = 영률(E) × 변형률(ε)', aText: '후크의 법칙' },
-          { qText: '유속 증가 시 정압 감소', aText: '베르누이 정리' },
-          { qText: '이상 열기관 최대 효율', aText: '카르노 사이클' },
-          { qText: '원관 층류·난류 판별수', aText: '레이놀즈 수(Re)' },
-          { qText: '피치원 지름 ÷ 잇수', aText: '기어 모듈(m=D/Z)' },
-          { qText: '기둥 압축 좌굴 하중', aText: '오일러 좌굴 공식' }
-        ],
+
         beauty: [
           { concept: '산성보호막(pH 4.5~5.5)', stem: '건강한 피부와 두피 표면을 덮어 세균 번식을 억제하는 피지·땀 혼합막의 정상 산도(pH) 범위는?', opt: 'pH 4.5~5.5 (약산성)', w: ['pH 1.0~2.0 (강산성)', 'pH 8.5~9.5 (알칼리성)', 'pH 11.0~12.0 (강알칼리)'], exp: '피부 표면의 약산성 보호막(pH 4.5~5.5)은 외부 유해균과 알칼리 자극을 중화합니다.' },
           { concept: '모발 성장주기(성장기·퇴행기·휴지기)', stem: '모발의 생장 주기 중 모유두에서 세포 분열이 가장 활발히 일어나 전체 모발의 약 85~90%를 차지하는 시기는?', opt: '성장기(Anagen)', w: ['퇴행기(Catagen)', '휴지기(Telogen)', '탈락기'], exp: '모발은 성장기(2~6년) → 퇴행기(2~3주) → 휴지기(3~4개월)를 순환합니다.' },
@@ -4386,7 +4467,28 @@
           { concept: '접지공사(감전·보호접지)', stem: '전기설비에서 누전 시 인체 감전 사고를 방지하고 대지 전위 상승을 억제하기 위해 기기 외함을 땅과 연결하는 것은?', opt: '보호 접지', w: ['단락 보호', '과전류 차단', '역률 개선'], exp: '접지 저항을 낮추어 지락 전류가 인체 대신 접지선으로 흐르게 하여 감전을 예방합니다.' },
           { concept: '기어 모듈(Module)', stem: '표준 스퍼 기어에서 피치원 지름(D)을 잇수(Z)로 나눈 값으로, 기어 이빨의 크기를 나타내는 지표는?', opt: '모듈(m = D / Z)', w: ['압력각(α)', '백래시(Backlash)', '속도비(i)'], exp: '서로 맞물리는 한 쌍의 기어는 반드시 모듈(m)과 압력각이 같아야 합니다.' },
           { concept: '유압장치 릴리프 밸브', stem: '유압 회로 내에서 시스템 압력이 설정된 최고 압력을 초과하지 않도록 작동유를 탱크로 배출해 과부하를 방지하는 밸브는?', opt: '압력 릴리프 밸브(안전밸브)', w: ['체크 밸브(역지밸브)', '교축 밸브(유량제어)', '방향전환 밸브'], exp: '릴리프 밸브는 유압 시스템의 최고 사용 압력을 제한하는 핵심 안전장치입니다.' },
-          { concept: '기계재료 열처리(담금질·뜨임)', stem: '강을 오스테나이트 온도 이상으로 가열한 뒤 급랭하여 경도를 높인 후, 취성을 줄이고 인성을 부여하기 위해 재가열하는 열처리 조합은?', opt: '담금질(Quenching) → 뜨임(Tempering)', w: ['풀림(Annealing) → 불림(Normalizing)', '침탄 → 질화', '단조 → 압연'], exp: '담금질로 마르텐사이트 조직을 얻어 경화시킨 뒤, 뜨임으로 내부 응력을 제거하고 인성을 확보합니다.' }
+          { concept: '기계재료 열처리(담금질·뜨임)', stem: '강을 오스테나이트 온도 이상으로 가열한 뒤 급랭하여 경도를 높인 후, 취성을 줄이고 인성을 부여하기 위해 재가열하는 열처리 조합은?', opt: '담금질(Quenching) → 뜨임(Tempering)', w: ['풀림(Annealing) → 불림(Normalizing)', '침탄 → 질화', '단조 → 압연'], exp: '담금질로 마르텐사이트 조직을 얻어 경화시킨 뒤, 뜨임으로 내부 응력을 제거하고 인성을 확보합니다.' },
+          { concept: '키르히호프 전류·전압 법칙', stem: '전기 회로의 임의의 접속점(마디)으로 흘러들어오는 전류의 대수합은 0이며, 폐회로 내 기전력과 전압강하의 합은 0이라는 기본 법칙은?', opt: '키르히호프의 법칙 (KCL·KVL)', w: ['쿨롱의 법칙', '비오-사바르 법칙', '줄의 법칙'], exp: 'KCL(전류법칙)은 전하량 보존, KVL(전압법칙)은 에너지 보존 원리에 기반합니다.' },
+          { concept: 'RLC 직렬 공진 조건', stem: 'RLC 직렬 회로에서 유도성 리액턴스(XL)와 용량성 리액턴스(XC)가 같아져 임피던스가 최소(Z=R)가 되고 전류가 최대가 되는 현상은?', opt: '직렬 공진 (역률 cosθ = 1)', w: ['병렬 공진 (전류 최소)', '과도 현상', '표피 효과'], exp: '공진 주파수 f0 = 1 / (2π√LC)에서 리액턴스가 상쇄되어 순저항 회로처럼 동작합니다.' },
+          { concept: '3상 교류 Y결선 vs Δ결선', stem: '대칭 3상 평형 부하에서 Y(성형) 결선 시 선간전압(VL)과 상전압(Vp)의 크기 및 위상 관계로 옳은 것은?', opt: 'VL = √3 · Vp (선간전압이 30° 앞섬)', w: ['VL = Vp / √3', 'IL = √3 · Ip (Y결선)', 'VL = 3 · Vp'], exp: 'Y결선은 선전류=상전류, 선간전압=√3×상전압이고, Δ결선은 선간전압=상전압, 선전류=√3×상전류입니다.' },
+          { concept: '역률 개선(진상 콘덴서)', stem: '유도성 부하(전동기 등)가 많은 수용가에서 지상 무효전력을 상쇄해 역률(cosθ)을 높이고 선로 손실을 줄이기 위해 부하와 병렬 연결하는 설비는?', opt: '진상 콘덴서 (전력용 커패시터)', w: ['직렬 리액터 단독', '피뢰기 (LA)', '계기용 변류기 (CT)'], exp: '역률을 개선하면 동일 유효전력에서 전류가 감소하므로 전압강하와 전력손실이 줄어듭니다.' },
+          { concept: '변압기 병렬운전 조건', stem: '두 대 이상의 변압기를 병렬 운전할 때 순환전류를 방지하고 부하를 용량에 비례해 분담하기 위한 필수 일치 조건이 아닌 것은?', opt: '정격 용량(kVA)이 반드시 동일할 것', w: ['극성이 같을 것', '권수비(1·2차 정격전압)가 같을 것', '퍼센트 임피던스 강하가 같을 것'], exp: '변압기 정격 용량은 달라도 무방하며(보통 용량비 3:1 이내 권장), 극성·권수비·%Z 일치가 핵심입니다.' },
+          { concept: '단락비(Short-Circuit Ratio)', stem: '동기 발전기에서 정격전압 유기 계자전류와 정격전류 단락 계자전류의 비를 뜻하며, 값이 클수록 계통 안정도가 높아지고 전압변동률이 작아지는 지표는?', opt: '단락비 (Ks)', w: ['속도조정률', '슬립 (s)', '부등률'], exp: '단락비가 큰 발전기는 동기 임피던스가 작아 안정도가 높지만 철기계 크기가 커지고 가격이 비쌉니다.' },
+          { concept: '차단기(CB) vs 단로기(DS)', stem: '고압 수전설비에서 부하 전류나 고장(단락) 전류를 안전하게 개폐할 수 있는 기기(CB)와 달리, 무부하 상태에서만 회로를 분리하는 개폐기는?', opt: '단로기 (DS: 무부하 개폐 전용)', w: ['진공 차단기 (VCB)', '가스 차단기 (GCB)', '배선용 차단기 (MCCB)'], exp: '단로기는 소호 능력이 없으므로 반드시 차단기를 먼저 개방한 뒤 무부하 상태에서 조작해야 합니다.' },
+          { concept: '피뢰기(LA) 정격전압과 제한전압', stem: '낙뢰 등 이상전압 침입 시 대지로 방전시켜 기기 절연을 보호한 뒤, 후속 상용주파 전류(속류)를 스스로 차단해 원상 복귀하는 방호 장치는?', opt: '피뢰기 (Lightning Arrester)', w: ['변류기 (CT)', '전압조정기 (AVR)', '한류 리액터'], exp: '피뢰기는 직렬 갭과 비직선 저항체(ZnO 등)로 구성되어 충격파 방전 후 속류를 신속히 차단합니다.' },
+          { concept: '응력 집중(Stress Concentration)', stem: '기계 부품에 구멍·홈·단면 급변부(노치)가 있을 때 국부적으로 공칭응력보다 훨씬 큰 최대응력이 발생하는 현상을 줄이기 위한 설계 대책은?', opt: '모서리에 적정 필렛(R, 둥글기) 부여', w: ['날카로운 직각 노치 가공', '단면 급변 확대', '표면 거칠기 증가'], exp: '응력 집중 계수를 낮추려면 단면 변화를 완만하게 하고 충분한 곡률 반경(필렛)을 주어야 합니다.' },
+          { concept: '오일러 좌굴 하중(장주)', stem: '길이가 긴 가느다란 기둥(장주)에 축방향 압축 하중이 작용할 때 재료가 항복하기 전에 횡방향으로 휘어지는 현상과 임계 하중 공식은?', opt: '좌굴 (Pcr = π²EI / Le²)', w: ['크리프 현상', '피로 파괴', '전단 항복'], exp: '기둥 끝단 고정 조건에 따른 유효좌굴길이(Le)가 짧을수록, 단면2차모멘트(I)가 클수록 좌굴에 강합니다.' },
+          { concept: '모어의 응력원(Mohr Circle)', stem: '평면 응력 상태에서 임의의 경사면에 작용하는 수직응력과 전단응력 및 주응력(σ1, σ2)을 기하학적으로 손쉽게 구하는 도표는?', opt: '모어의 응력원 (Mohr Circle)', w: ['S-N 선도 (피로수명)', '상태도 (철-탄소)', '몰리에 선도'], exp: '원의 가로축 절편이 최대·최소 주응력이고, 원의 반지름이 최대 전단응력 τmax = (σ1 - σ2)/2 입니다.' },
+          { concept: '피로 한도(Fatigue Limit, S-N 곡선)', stem: '기계 부품이 정적 항복강도보다 훨씬 낮은 반복(교번) 응력을 장시간 받을 때 균열이 진전되어 파손되는 현상 및 무한 수명이 보장되는 응력 한계는?', opt: '피로 파괴 / 피로 한도 (내구 한도)', w: ['크리프 파괴', '취성 천이 온도', '응력 부식 균열'], exp: '철강 재료의 S-N 곡선에서는 보통 10^7회 반복에서 수평이 되는 응력을 피로 한도로 봅니다.' },
+          { concept: '유체 점성(뉴턴의 점성법칙)', stem: '유체 유동 시 인접 유체층 사이에 작용하는 전단응력(τ)이 속도 구배(du/dy)에 비례할 때 비례상수 μ로 나타나는 유체의 끈적거림 성질은?', opt: '점성 계수 (절대점도 μ)', w: ['동점성 계수 (ν = μ/ρ)', '표면장력 (σ)', '체적탄성계수 (K)'], exp: '기체는 온도 상승 시 분자 운동 활발로 점성이 증가하고, 액체는 분자 간 인력 약화로 점성이 감소합니다.' },
+          { concept: '펌프 공동현상(Cavitation)', stem: '원심 펌프 흡입측 압력이 작동 액체의 증기압 이하로 떨어져 기포가 발생했다가 고압부에서 급격히 붕괴하며 소음·진동·임펠러 침식을 일으키는 현상은?', opt: '캐비테이션 (공동 현상)', w: ['서징 현상 (유량 맥동)', '수격 작용 (밸브 급폐쇄)', '초킹 현상'], exp: '캐비테이션 방지를 위해 흡입 양정을 낮추고 관 마찰손실을 줄여 유효흡입수두(NPSHa)를 확보해야 합니다.' },
+          { concept: '수격 작용(Water Hammer)', stem: '배관 내 유체가 흐르는 상태에서 밸브를 갑자기 급폐쇄할 때 유체의 운동에너지가 급격한 압력파로 변해 배관에 큰 충격음을 일으키는 현상은?', opt: '수격 작용 (워터 해머)', w: ['캐비테이션', '맥동 현상', '단열 압축'], exp: '밸브를 서서히 닫거나 서지탱크·조압수조·플라이휠을 설치해 수격 작용을 완화합니다.' },
+          { concept: '볼트 자립 조건과 리드각', stem: '나사 체결부에서 진동이나 외력에 의해 볼트가 저절로 풀리지 않는 자립(Self-locking) 조건으로 옳은 것은? (λ: 리드각, ρ: 마찰각)', opt: '리드각 λ ≤ 마찰각 ρ', w: ['리드각 λ > 마찰각 ρ', '피치 = 0', '마찰계수 μ = 0'], exp: '사각 나사나 삼각 나사에서 나사산 경사각(리드각)이 마찰각보다 작거나 같아야 풀리지 않습니다.' },
+          { concept: '베어링 수명 공식(구름 베어링)', stem: '볼 베어링(k=3)과 롤러 베어링(k=10/3)의 정격 수명 L10을 기본동정격하중(C)과 작용하중(P)으로 구하는 관계식은?', opt: 'L10 = (C / P)^k × 10^6 회전', w: ['L10 = (P / C)^2', 'L10 = C · P', 'L10 = √(C / P)'], exp: '하중 P가 절반으로 줄어들면 볼 베어링의 수명은 2^3 = 8배로 증가합니다.' },
+          { concept: '디젤 기관 vs 가솔린 기관 노킹', stem: '가솔린 기관에서 스파크 점화 후 말단 미연소가스가 화염 전파 전에 자연발화하여 금속성 타격음을 내는 노킹(Knocking)을 억제하는 연료 성질은?', opt: '높은 옥탄가 (압축비 적정 관리)', w: ['높은 세탄가 (디젤용)', '착화 지연 극대화', '점화 시기 과도 진각'], exp: '가솔린은 옥탄가가 높을수록, 디젤은 세탄가가 높을수록 노킹 방지에 유리합니다.' },
+          { concept: '자동차 ABS(Anti-lock Brake System)', stem: '급제동 시 바퀴가 잠겨(Lock) 미끄러지는 것을 방지하고, 타이어 슬립률을 최적 범위(약 10~20%)로 제어해 조향성과 제동력을 유지하는 안전장치는?', opt: 'ABS (잠김 방지 제동장치)', w: ['ESC / VDC (차체자세제어)', 'TCS (구동력 제어)', 'LSD (차동제한장치)'], exp: 'ABS는 휠 속도 센서 신호로 유압을 단속(펌핑)해 바퀴 잠김과 스핀을 막아줍니다.' },
+          { concept: '지게차 하중중심과 안정도', stem: '카운터밸런스 지게차가 화물을 포크에 싣고 운반하거나 경사로를 주행할 때 전복을 막기 위한 안전 수칙으로 올바른 것은?', opt: '포크를 지상 15~30cm 낮추고 마스트를 뒤로 기울여(후경) 주행', w: ['포크를 최고 높이로 올리고 전경 주행', '오르막길은 후진, 내리막길은 전진', '정격 하중 초과 시 카운터웨이트에 사람 탑승'], exp: '오르막길은 전진, 내리막길은 후진으로 주행해 화물이 앞으로 쏟아지거나 무게중심이 무너지지 않게 합니다.' },
+          { concept: '절삭 공구 수명(테일러 방정식)', stem: '선반·밀링 등 절삭 가공에서 절삭 속도(V)와 공구 수명(T) 사이의 관계를 나타낸 테일러(Taylor)의 공구 수명 방정식은?', opt: 'V · T^n = C (절삭속도 증가 시 수명 급감)', w: ['V / T = C', 'V + T = C', 'V · T^2 = 0'], exp: '공구 수명에 가장 큰 영향을 미치는 인자는 이송이나 절삭깊이보다 절삭속도(V)입니다.' }
         ],
         env_bio_cook: [
           { concept: '파레토 차트(80:20 법칙)', stem: '품질 불량 유형이나 원인을 빈도순으로 막대그래프로 나열하고 누적 백분율 곡선을 함께 그려 핵심 소수 원인을 찾는 도구는?', opt: '파레토 차트', w: ['산점도', '히스토그램', '체크시트'], exp: '파레토 차트는 상위 20% 핵심 원인이 전체 불량의 80%를 차지한다는 원리를 시각화합니다.' },
@@ -4399,7 +4501,27 @@
           { concept: '식품 갈변(마이야르 반응)', stem: '아미노산(단백질)과 환원당이 가열 과정에서 반응하여 멜라노이딘이라는 갈색 색소와 구수한 풍미를 생성하는 비효소적 갈변은?', opt: '마이야르 반응', w: ['효소적 갈변(폴리페놀 산화효소)', '전분 호화', '단백질 변성'], exp: '빵 껍질의 갈색, 고기 구울 때의 풍미가 대표적인 마이야르 반응입니다.' },
           { concept: '이상기체 상태방정식', stem: '화공열역학에서 압력 P, 부피 V, 몰수 n, 기체상수 R, 절대온도 T 간의 관계를 나타내는 이상기체 상태방정식은?', opt: 'PV = nRT', w: ['P + V = nRT', 'PV = R / T', 'P / V = nT'], exp: '이상기체 방정식은 기체 부피·몰수·밀도 계산의 기본이 되며, 실제 기체는 압축인자 Z를 곱해 보정합니다.' },
           { concept: '위험물 제4류(인화성 액체)', stem: '휘발유·아세톤·알코올 등 상온에서 인화 위험이 높은 액체 위험물로, 비중이 1보다 작고 물에 녹지 않는 경우 주수 소화가 위험한 류는?', opt: '제4류 위험물(인화성 액체)', w: ['제1류 위험물(산화성 고체)', '제2류 위험물(가연성 고체)', '제6류 위험물(산화성 액체)'], exp: '제4류 위험물은 증기 비중이 공기보다 무거워 저지대에 체류하므로 포·분말·이산화탄소 질식 소화가 적합합니다.' },
-          { concept: '발효공정 pH·용존산소 제어', stem: '호기성 미생물을 이용한 바이오 배양 공정에서 산소 전달 속도(OTR)를 높이기 위해 조절하는 핵심 운전 인자는?', opt: '교반 속도(rpm) 및 통기량(vvm)', w: ['배지 차광', '질소 가스 퍼징', '진공 감압'], exp: '호기성 발효조(Bioreactor)에서는 임펠러 교반 속도와 공기 공급량을 높여 kLa(산소전달계수)를 증가시킵니다.' }
+          { concept: '발효공정 pH·용존산소 제어', stem: '호기성 미생물을 이용한 바이오 배양 공정에서 산소 전달 속도(OTR)를 높이기 위해 조절하는 핵심 운전 인자는?', opt: '교반 속도(rpm) 및 통기량(vvm)', w: ['배지 차광', '질소 가스 퍼징', '진공 감압'], exp: '호기성 발효조(Bioreactor)에서는 임펠러 교반 속도와 공기 공급량을 높여 kLa(산소전달계수)를 증가시킵니다.' },
+          { concept: 'COD(화학적 산소요구량) 측정', stem: '수중의 유기물을 과망간산칼륨(KMnO4)이나 중크롬산칼륨(K2Cr2O7) 등 강력한 산화제로 화학적 산화시킬 때 소비되는 산소량 지표는?', opt: 'COD (화학적 산소요구량)', w: ['BOD5 (5일 생물학적)', 'SS (부유물질)', '탁도 (NTU)'], exp: 'COD는 난분해성 유기물이나 독성 물질이 포함된 공장 폐수·해역 오염도 측정에 유용합니다.' },
+          { concept: '활성슬러지법 F/M 비와 SVI', stem: '하·폐수 생물학적 처리에서 포기조 내 미생물(MLSS) 양 대비 유입 유기물(BOD) 부하 비율을 나타내며 팽화(Bulking) 관리에 쓰는 지표는?', opt: 'F/M 비 (유기물/미생물 비)', w: ['SVI (슬러지 용량 지표)', 'DO (용존산소)', '염소요구량'], exp: 'F/M 비가 너무 낮거나 사상균이 과다 증식하면 슬러지 침강성이 떨어지는 벌킹 현상이 발생합니다.' },
+          { concept: '고도 수처리 인·질소 제거(A2/O)', stem: '하수처리장 생물학적 고도처리(A2/O 공정)에서 인(P)의 과잉 섭취와 질산화가 일어나는 반응조 순서로 옳은 것은?', opt: '혐기조(인 방출) → 무산소조(탈질) → 호기조(질산화·인 과잉섭취)', w: ['호기조 → 혐기조 → 침전지', '무산소조 → 침사지 → 염소소독', '단일 혐기조 단독 운전'], exp: '혐기조에서 인을 방출한 인 축적 미생물이 호기조에서 과잉 흡수한 뒤 잉여슬러지로 제거됩니다.' },
+          { concept: '대기안정도(환경감률 vs 건조단열감률)', stem: '대기 중 상승하는 공기 덩어리의 냉각률(건조단열감률 약 1℃/100m)보다 실제 주변 대기의 기온 감률(환경감률)이 더 클 때 대기 상태는?', opt: '불안정 상태 (연기 환상형 확산)', w: ['안정 상태 (역전층·부채형)', '중립 상태 (원추형)', '무풍 정체'], exp: '환경감률이 클수록 상승 공기가 주변보다 따뜻해 계속 위로 솟구치므로 연직 혼합이 활발합니다.' },
+          { concept: '전기집진기(ESP) 코로나 방전', stem: '고전압 직류를 인가해 방전극 주위에 코로나 방전을 일으켜 분진을 하전시킨 뒤 쿨롱 힘으로 집진극에 포집하는 고효율 집진 장치는?', opt: '전기 집진기 (미세입자 99% 이상)', w: ['중력 침강실', '원심력 집진기 (사이클론)', '스크러버 (세정집진)'], exp: '전기집진기는 압력손실이 작고 0.1μm 이하 미세분진까지 포집하나 먼지 비저항 관리가 중요합니다.' },
+          { concept: '자동차 배기가스 삼원촉매', stem: '가솔린 자동차 배기가스 중 유해물질 3종(CO, HC, NOx)을 동시에 산화·환원시켜 무해한 CO2, H2O, N2로 전환하는 장치는?', opt: '삼원 촉매 변환기 (백금·로듐·팔라듐)', w: ['EGR 밸브 (배기가스 재순환)', 'DPF (매연여과장치)', '블로바이 가스 환원'], exp: '삼원촉매가 최고 효율을 내려면 이론 공연비(약 14.7:1) 부근을 유지해야 합니다.' },
+          { concept: '온실가스 지구온난화지수(GWP)', stem: '교토의정서 6대 온실가스 중 기준 물질인 이산화탄소(CO2 = 1) 대비 단위 질량당 온난화 기여도를 나타내는 지수는?', opt: '지구온난화지수 (GWP)', w: ['오존층파괴지수 (ODP)', '생물농축계수 (BCF)', '반수치사량 (LD50)'], exp: '메탄(CH4), 아산화질소(N2O), 수소불화탄소(HFCs) 등은 CO2보다 GWP가 수십~수만 배 높습니다.' },
+          { concept: '식품 수분활성도(Aw)와 미생물', stem: '식품 속 미생물이 생육에 실제로 이용할 수 있는 자유수(Free Water)의 비율을 나타내며, 일반 세균이 대부분 증식을 멈추는 한계치는?', opt: '수분활성도 Aw 0.90 이하 (곰팡이 0.80)', w: ['수분활성도 Aw 1.00', '수분함량 50% 이상', '총산도 pH 7.0'], exp: '건조, 염장, 당장 가공은 자유수를 결합수로 묶어 수분활성도(Aw)를 낮춤으로써 보존성을 높입니다.' },
+          { concept: 'D값 (미생물 90% 사멸 시간)', stem: '식품 살균·멸균 공정에서 특정 일정 온도 조건 하에 미생물 수를 1/10(90% 사멸, 1 log 감소)로 줄이는 데 걸리는 가열 시간은?', opt: 'D값 (Decimal Reduction Time)', w: ['Z값 (D값을 1/10로 줄이는 온도차)', 'F값 (기준온도 총 살균치)', 'Q10 값'], exp: '내열성이 큰 포자일수록 동일 온도에서 D값이 크므로 더 오래 가열해야 합니다.' },
+          { concept: '식품 방사선 조사(Co-60)', stem: '감자·양파의 발아 억제, 향신료 살균을 위해 코발트-60 감마선 등을 쪼이는 비가열 살균법으로, 반드시 표시해야 하는 국제 로고는?', opt: '라두라(Radura) 심볼 및 조사처리 문구', w: ['HACCP 마크만', '유기가공식품 인증', '지리적 표시제'], exp: '방사선 조사 식품은 식품 자체가 방사능을 띠지 않으나 소비자 알 권리를 위해 표시가 의무입니다.' },
+          { concept: '유지 산패 측정(산가·과산화물가)', stem: '식용유지가 가열·저장 중 공기·빛·수분에 의해 산화·분해되는 초기 단계의 히드로퍼옥사이드 생성 정도를 측정하는 지표는?', opt: '과산화물가 (POV)', w: ['요오드가 (불포화도)', '검화가 (평균 분자량)', '굴절률'], exp: '산화 초기에는 과산화물가(POV)가 상승하다가 2차 분해산물(알데히드·케톤)로 넘어가면 오히려 감소합니다.' },
+          { concept: '화학공학 레이놀즈·무차원수(누셀트)', stem: '화공 열전달에서 대류 열전달과 전도 열전달의 비를 나타내며 대류 열전달계수(h) 산정에 쓰이는 무차원 수는?', opt: '누셀트 수 (Nu = hD / k)', w: ['프란틀 수 (Pr)', '레이놀즈 수 (Re)', '슈미트 수 (Sc)'], exp: '물질전달에서는 Nu 대신 셔우드 수(Sh)를, Pr 대신 슈미트 수(Sc)를 대응시켜 사용합니다.' },
+          { concept: '맥케이브-틸레(McCabe-Thiele) 증류단수', stem: '2성분계 연속 정류탑에서 상·하부 조작선과 기액 평형 곡선 사이에 계단 작도를 그려 필요한 이론 단수를 구하는 도식법은?', opt: '맥케이브-틸레 법', w: ['반트호프 식', '라울의 법칙 단독', '아레니우스 식'], exp: '환류비(R)를 높이면 조작선 기울기가 커져 필요한 이론 단수는 줄어들지만 재비기·응축기 에너지 소비가 증가합니다.' },
+          { concept: '아레니우스(Arrhenius) 반응속도식', stem: '화학 반응 속도 상수 k가 절대온도 T와 활성화 에너지 Ea에 따라 지수적으로 증가함을 나타내는 식은?', opt: 'k = A · exp(-Ea / RT)', w: ['k = A · (Ea / T)', 'k = P · V / T', 'ΔG = ΔH - TΔS'], exp: '촉매를 사용하면 활성화 에너지(Ea)가 낮아져 같은 온도에서도 반응 속도 상수 k가 커집니다.' },
+          { concept: '깁스 자유에너지(ΔG) 자발성', stem: '일정한 온도와 압력 조건에서 어떤 화학 반응이나 상변화가 외부 일 없이 자발적으로 진행되기 위한 깁스 자유에너지 변화(ΔG) 조건은?', opt: 'ΔG < 0 (비자발은 ΔG > 0, 평형은 0)', w: ['ΔG > 0', 'ΔH > 0 항상 자발', 'ΔS < 0 항상 자발'], exp: 'ΔG = ΔH - TΔS 이므로 발열(ΔH<0)이고 무질서도 증가(ΔS>0)이면 모든 온도에서 자발적입니다.' },
+          { concept: '위험물 제1류 vs 제6류(산화성)', stem: '위험물안전관리법상 가연물은 아니지만 다량의 산소를 함유하여 타 물질의 연소를 강하게 돕는 조연성·산화성 물질류는?', opt: '제1류(산화성 고체) 및 제6류(산화성 액체)', w: ['제2류(가연성 고체)', '제3류(자연발화·금수성)', '제5류(자기반응성)'], exp: '제1류(염소산염·과망간산염)는 주수소화 가능(알칼리금속과산화물 제외), 제6류(질산·과산화수소)는 물 반응 주의가 필요합니다.' },
+          { concept: '제3류 위험물 금수성 물질(나트륨)', stem: '금속 나트륨(Na), 칼륨(K), 탄화칼슘(카바이드)처럼 물과 격렬히 반응해 수소가스나 가연성 가스를 발생시키는 제3류 위험물의 소화 방법은?', opt: '마른 모래·건조 분말·팽창질석을 이용한 질식 소화', w: ['대량 주수 소화 (물 뿌리기)', '산·알칼리 포소화기', '물분무 소화'], exp: '금수성 물질에 물을 뿌리면 폭발성 가스와 발열로 화재가 급격히 확대되므로 절대 주수 금지입니다.' },
+          { concept: '해양환경 적조(Red Tide) 발생 기작', stem: '연안 해역에 육상 영양염류가 과다 유입되고 수온·일조량이 적당할 때 와편모조류 등 플랑크톤이 이상 증식해 해수가 변색하고 어패류 아가미를 막는 현상은?', opt: '적조 현상 (코클로디니움 등)', w: ['빈산소 수괴 단독 냉수대', '엘니뇨 역전', '해저 화산 분출'], exp: '적조 발생 시 황토 살포는 플랑크톤을 흡착·침강시켜 어장 피해를 줄이는 응급 방제법입니다.' },
+          { concept: '공정안전관리(PSM) 12대 요소', stem: '중대산업사고 예방을 위해 유해·위험물질 규정량 이상 취급 사업장이 의무적으로 작성·심사받아야 하는 공정안전보고서(PSM)의 위험성 평가 기법은?', opt: 'HAZOP (위험과 운전분석)', w: ['SWOT 분석', 'BCG 매트릭스', '손익분기점 분석'], exp: 'HAZOP은 공정 변수(유량·온도·압력)에 가이드워드(More, Less, No 등)를 조합해 이탈 원인과 결과를 분석합니다.' },
+          { concept: '폐기물 소각로 3T 연소 조건', stem: '도시 폐기물 및 지정폐기물 소각 시 다이옥신 등 유해가스 생성을 억제하고 완전 연소를 달성하기 위한 3가지 핵심 운전 조건(3T)은?', opt: '연소 온도(Temperature) · 체류 시간(Time) · 혼합 난류(Turbulence)', w: ['압력 · 습도 · 진동', '속도 · 부피 · 무게', '산도 · 탁도 · 색도'], exp: '850℃ 이상 고온 유지, 2초 이상 충분한 체류 시간, 공기와의 난류 혼합(3T) 및 200℃ 이하 급랭이 다이옥신 저감의 핵심입니다.' }
         ],
         cook_bakery: [
           { concept: '전분의 호화와 노화', stem: '쌀이나 밀가루 전분에 물을 넣고 가열할 때 입자가 팽윤하여 점성이 높아지고 소화가 잘되는 상태로 변하는 현상은?', opt: '전분의 호화(알파화)', w: ['전분의 노화(베타화)', '단백질 응고', '유지 산패'], exp: '호화된 전분이 식으면서 수분이 빠지고 딱딱해지는 것이 노화이며 냉장 온도(0~4℃)에서 가장 빠릅니다.' },
@@ -4643,58 +4765,49 @@
         ]
       };
 
-      function getQuestionSafely(certName, qIdx) {
-        const safeCert = certName || '9급 일반행정직';
+      const EXAM_YEARS_POOL = [2012, 2013, 2014, 2015, 2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026];
+      const EXAM_ROUNDS_POOL = [1, 2, 3, 4];
+      const combinedPoolCache = {};
+
+      function getCertPoolGroup(safeCert, domainKey) {
+        if (safeCert === '고등 내신 통합 대비') return 'hs_naesin_only';
+        if (safeCert === '모의고사 실전 훈련') return 'hs_mock_only';
+        if (['품질경영기사'].includes(safeCert)) return 'qc_only';
+        if (['수질환경기사', '수질환경산업기사', '대기환경기사', '대기환경산업기사'].includes(safeCert)) return 'env_only';
+        if (safeCert === '공조냉동기계기사') return 'hvac_only';
+        if (safeCert === '승강기기사') return 'elevator_only';
+        if (safeCert === '항공기사') return 'aero_only';
+        if (safeCert === '해양환경기사') return 'marine_env_only';
+        if (['식품기사', '식품산업기사', '화공기사', '위험물·화학공정기초'].includes(safeCert)) return 'chem_food_only';
+        if (['전기기사', '전기산업기사', '전기기능사'].includes(safeCert)) return 'elec_only';
+        if (['일반기계기사', '기계설계산업기사', '자동차정비기능사', '지게차운전기능사', '기술능력(NCS)'].includes(safeCert)) return 'mech_only';
+        if (['요양보호사', '간호조무사'].includes(safeCert)) return 'care_only';
+        if (['생활과 윤리·윤리와 사상', '사회·문화·정치와 법'].includes(safeCert)) return 'hs_soc_only';
+        if (['전산세무 1급', '전산회계 1급', '금융자산관리 과정'].includes(safeCert)) return 'acc_fin_only';
+        if (['컴퓨터활용능력 1급(필기)', '컴퓨터활용능력 2급', '워드프로세서', '사무자동화산업기사', '웹디자인기능·산업과정', '멀티미디어콘텐츠제작전문가'].includes(safeCert)) return 'oa_design_only';
+        return domainKey;
+      }
+
+      function computeYearRoundForIdx(idx, certSeedOffset) {
+        const totalCombos = EXAM_YEARS_POOL.length * EXAM_ROUNDS_POOL.length; // 60 고유 (년도, 회차) 조합
+        // 서로소 스텝(7)으로 년도와 회차를 직교 순열 배정 → 연속 60문제까지 (년도, 회차) 절대 비중복
+        const slot = (Math.abs(idx) + (certSeedOffset % totalCombos)) % totalCombos;
+        const yearIdx = (slot * 7 + Math.floor(slot / EXAM_YEARS_POOL.length)) % EXAM_YEARS_POOL.length;
+        const roundIdx = (Math.floor(slot / EXAM_YEARS_POOL.length) + (slot % EXAM_ROUNDS_POOL.length)) % EXAM_ROUNDS_POOL.length;
+        // 위 식은 같은 년도가 4회 돌 때 회차가 중복될 수 있으므로 확실한 직교 전단사 사용:
+        const bijectiveYearIdx = slot % EXAM_YEARS_POOL.length;
+        const bijectiveRoundIdx = (Math.floor(slot / EXAM_YEARS_POOL.length) + (bijectiveYearIdx % EXAM_ROUNDS_POOL.length)) % EXAM_ROUNDS_POOL.length;
+        return {
+          yearNum: EXAM_YEARS_POOL[bijectiveYearIdx],
+          roundNum: EXAM_ROUNDS_POOL[bijectiveRoundIdx]
+        };
+      }
+
+      function getCombinedQuestionPool(safeCert) {
+        if (combinedPoolCache[safeCert]) return combinedPoolCache[safeCert];
         const domainKey = resolveDomainForCert(safeCert);
-        const dedicated = CERT_DEDICATED_BANKS[safeCert];
-        const domainPool = (Array.isArray(dedicated) && dedicated.length > 0)
-          ? dedicated
-          : (DOMAIN_QUESTION_BANKS[domainKey] || DOMAIN_QUESTION_BANKS.admin_law);
-        const topics = SUBJECT_TOPICS[safeCert] || [
-          `${safeCert} 핵심 원리`, `${safeCert} 실전 적용`, `${safeCert} 법령·기준`, `${safeCert} 최근 기출분석`
-        ];
-        const hasDedicatedBank = Array.isArray(dedicated) && dedicated.length > 0;
-        const allCertKeys = Object.keys(CERT_TO_DOMAIN);
-        const uniqueCertOrder = allCertKeys.indexOf(safeCert);
-        const certSeedOffset = hasDedicatedBank
-          ? 0
-          : (uniqueCertOrder >= 0 ? (uniqueCertOrder + (safeCert.includes('산업기사') ? 5 : 0)) : Array.from(safeCert).reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) % 997, 0));
-        const yearNum = 2015 + ((qIdx + certSeedOffset) % 12);
-        const roundNum = ((qIdx + certSeedOffset) % 3) + 1;
-        const cycle = Math.floor(qIdx / domainPool.length);
-        const isExtendedBatch = qIdx >= BASE_BANK_COUNT;
-
-        if (cycle === 0 && hasDedicatedBank) {
-          const base = domainPool[qIdx % domainPool.length];
-          const topic = topics[qIdx % topics.length];
-          return {
-            ...base,
-            domain: domainKey,
-            certName: safeCert,
-            year: `${yearNum}년 제${roundNum}회 · ${safeCert} (${topic}) · ${isExtendedBatch ? '업그레이드(~2,000문항)' : '920제+'}`
-          };
-        }
-
-        // 확장 문항: 해당 도메인의 고유 개념 풀(DOMAIN_CONCEPT_POOLS)이 있으면 매번 완전히 다른 개념·질문·선지를 조합하고,
-        // 없으면 domainPool × topics × 11개 문형 × 7개 관점의 서로소 조합으로 50문제 이상 중복 없는 고유 문항 생성
-        const certPoolGroup = (() => {
-          if (safeCert === '고등 내신 통합 대비') return 'hs_naesin_only';
-          if (safeCert === '모의고사 실전 훈련') return 'hs_mock_only';
-          if (['품질경영기사'].includes(safeCert)) return 'qc_only';
-          if (['수질환경기사', '수질환경산업기사', '대기환경기사', '대기환경산업기사'].includes(safeCert)) return 'env_only';
-          if (safeCert === '공조냉동기계기사') return 'hvac_only';
-          if (safeCert === '승강기기사') return 'elevator_only';
-          if (safeCert === '항공기사') return 'aero_only';
-          if (safeCert === '해양환경기사') return 'marine_env_only';
-          if (['식품기사', '식품산업기사', '화공기사', '위험물·화학공정기초'].includes(safeCert)) return 'chem_food_only';
-          if (['전기기사', '전기산업기사', '전기기능사'].includes(safeCert)) return 'elec_only';
-          if (['일반기계기사', '기계설계산업기사', '자동차정비기능사', '지게차운전기능사', '기술능력(NCS)'].includes(safeCert)) return 'mech_only';
-          if (['요양보호사', '간호조무사'].includes(safeCert)) return 'care_only';
-          if (['생활과 윤리·윤리와 사상', '사회·문화·정치와 법'].includes(safeCert)) return 'hs_soc_only';
-          if (['전산세무 1급', '전산회계 1급', '금융자산관리 과정'].includes(safeCert)) return 'acc_fin_only';
-          if (['컴퓨터활용능력 1급(필기)', '컴퓨터활용능력 2급', '워드프로세서', '사무자동화산업기사', '웹디자인기능·산업과정', '멀티미디어콘텐츠제작전문가'].includes(safeCert)) return 'oa_design_only';
-          return domainKey;
-        })();
+        const dedicated = Array.isArray(CERT_DEDICATED_BANKS[safeCert]) ? CERT_DEDICATED_BANKS[safeCert] : [];
+        const domainBank = Array.isArray(DOMAIN_QUESTION_BANKS[domainKey]) ? DOMAIN_QUESTION_BANKS[domainKey] : (DOMAIN_QUESTION_BANKS.admin_law || []);
         const SUB_CONCEPT_POOLS = {
           qc_only: [
             { concept: '파레토 차트(80:20 법칙)', stem: '품질 불량 유형이나 원인을 빈도순으로 나열하고 누적 백분율 곡선으로 핵심 소수 원인을 찾는 도구는?', opt: '파레토 차트', w: ['산점도', '히스토그램', '체크시트'], exp: '파레토 차트는 상위 20% 핵심 원인이 전체 불량의 80%를 차지한다는 원리를 시각화합니다.' },
@@ -5219,99 +5332,182 @@
             { concept: '1920년대 일제 문화 통치 실상', stem: '1920년대 일제가 무단 통치에서 문화 통치로 전환하며 내세운 기만적 조치에 해당하지 않는 것은?', opt: '조선인 참정권 및 자치권 즉시 부여', w: ['보통 경찰제 실시(인력 증원)', '한글 신문 발행 허용(사전 검열)', '문관 총독 임명 가능 규정 신설'], exp: '문화 통치 시기에도 조선인의 실질적 참정권이나 자치권은 전혀 부여되지 않았습니다.' }
           ]
         };
-        const conceptPool = SUB_CONCEPT_POOLS[certPoolGroup] || DOMAIN_CONCEPT_POOLS[domainKey];
-        const base = domainPool[(qIdx + cycle) % domainPool.length];
-        const topic = topics[(qIdx + cycle * 2) % topics.length];
-        const subFacets = [
-          '기본 원리', '현장 실무 적용', '예외 및 주의사항', '법령·표준 기준',
-          '오류 사례 판별', '핵심 비교 분석', '고난도 심화 응용'
-        ];
-        const facet = subFacets[(cycle * 3 + Math.floor(qIdx / Math.max(topics.length, 1))) % subFacets.length];
 
-        if (Array.isArray(conceptPool) && conceptPool.length > 0) {
-          const cIdx = (qIdx + certSeedOffset) % conceptPool.length;
-          const variant = Math.floor((qIdx - domainPool.length) / conceptPool.length);
-          const item = conceptPool[cIdx];
-          const vFacet = subFacets[variant % subFacets.length];
-          const vRound = Math.floor(variant / subFacets.length);
-          const ansSlot = (qIdx + variant) % 4;
-          const opts = item.w.slice();
-          opts.splice(ansSlot, 0, item.opt);
-          const stemText = variant === 0
-            ? `[${safeCert}] ${item.stem}`
-            : (vRound === 0
-                ? `[${safeCert} · ${vFacet}] ${item.stem}`
-                : `[${safeCert} · ${vFacet} 심화${vRound}] ${item.stem}`);
+        const certPoolGroup = getCertPoolGroup(safeCert, domainKey);
+        const rawConceptPool = SUB_CONCEPT_POOLS[certPoolGroup]
+          || DOMAIN_CONCEPT_POOLS[domainKey]
+          || (domainKey === 'mech' || domainKey === 'elec' ? DOMAIN_CONCEPT_POOLS.elec_mech : null)
+          || DOMAIN_CONCEPT_POOLS.admin_law
+          || [];
+
+        const seenConcepts = new Set();
+        const seenStems = new Set();
+        const unified = [];
+
+        const pushFullItem = (item, sourceTag) => {
+          if (!item || !item.q || !Array.isArray(item.options) || item.options.length < 2) return;
+          const stemNorm = normalizeConceptKey(item.q);
+          const ansNorm = normalizeConceptKey(item.answerText || item.options[item.ans || 0] || '');
+          if (!stemNorm || seenStems.has(stemNorm)) return;
+          if (ansNorm && seenConcepts.has(ansNorm)) return;
+          seenStems.add(stemNorm);
+          if (ansNorm) seenConcepts.add(ansNorm);
+          unified.push({ kind: 'full', data: item, conceptKey: item.answerText || ansNorm, sourceTag });
+        };
+
+        dedicated.forEach(item => pushFullItem(item, 'dedicated'));
+        domainBank.forEach(item => pushFullItem(item, 'domain'));
+
+        rawConceptPool.forEach(item => {
+          if (!item || !item.stem || !item.opt || !Array.isArray(item.w)) return;
+          const stemNorm = normalizeConceptKey(item.stem);
+          const ansNorm = normalizeConceptKey(item.opt);
+          const conceptNorm = normalizeConceptKey(item.concept || item.opt);
+          if (seenStems.has(stemNorm)) return;
+          if (ansNorm && seenConcepts.has(ansNorm)) return;
+          if (conceptNorm && seenConcepts.has(conceptNorm)) return;
+          seenStems.add(stemNorm);
+          if (ansNorm) seenConcepts.add(ansNorm);
+          if (conceptNorm) seenConcepts.add(conceptNorm);
+          unified.push({ kind: 'concept', data: item, conceptKey: item.concept || item.opt, sourceTag: 'concept' });
+        });
+
+        combinedPoolCache[safeCert] = unified;
+        return unified;
+      }
+
+      function ensureUniqueOptionsAndShuffle(options, ansIdx, seed) {
+        const clean = [];
+        const seen = new Set();
+        for (let i = 0; i < options.length; i++) {
+          const txt = String(options[i] || '').trim();
+          const key = txt.replace(/\s+/g, ' ').trim().toLowerCase();
+          if (!txt || (seen.has(key) && i !== ansIdx)) continue;
+          seen.add(key);
+          clean.push({ txt, isAns: i === ansIdx });
+        }
+        // 결정적 순서 배치 (정답 번호가 0~3 골고루 분포)
+        const rot = Math.abs(seed) % Math.max(1, clean.length);
+        const rotated = clean.slice(rot).concat(clean.slice(0, rot));
+        const finalAns = Math.max(0, rotated.findIndex(x => x.isAns));
+        return {
+          options: rotated.map(x => x.txt),
+          ans: finalAns
+        };
+      }
+
+      function getQuestionSafely(certName, qIdx) {
+        const safeCert = certName || '9급 일반행정직';
+        const domainKey = resolveDomainForCert(safeCert);
+        const pool = getCombinedQuestionPool(safeCert);
+        const topics = SUBJECT_TOPICS[safeCert] || [
+          `${safeCert} 핵심 원리`, `${safeCert} 실전 적용`, `${safeCert} 법령·기준`, `${safeCert} 최근 기출분석`
+        ];
+        const allCertKeys = Object.keys(CERT_TO_DOMAIN);
+        const uniqueCertOrder = allCertKeys.indexOf(safeCert);
+        const certSeedOffset = uniqueCertOrder >= 0
+          ? (uniqueCertOrder * 13 + (safeCert.includes('산업기사') ? 5 : 0))
+          : Array.from(safeCert).reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) % 997, 0);
+
+        const safeIdx = Math.max(0, Number(qIdx) || 0);
+        const { yearNum, roundNum } = computeYearRoundForIdx(safeIdx, certSeedOffset);
+        const isExtendedBatch = safeIdx >= BASE_BANK_COUNT;
+
+        if (!pool.length) {
+          return {
+            domain: domainKey, certName: safeCert,
+            year: `${yearNum}년 제${roundNum}회 · ${safeCert}`,
+            q: `${safeCert} 핵심 기출 원리에 대한 설명으로 옳은 것은?`,
+            blankQ: `${safeCert}의 핵심 원리는 [        ]이다.`,
+            options: ['표준 기준 준수', '임의 생략', '예외 단독 적용', '기준 무관'],
+            ans: 0, answerText: '표준 기준 준수', exp: `${safeCert} 표준 기준을 준수해야 합니다.`,
+            optionAnalysis: ['① 정답입니다.', '② 오답입니다.', '③ 오답입니다.', '④ 오답입니다.'],
+            deepContext: `${safeCert} 기본 개념 문항입니다.`, mnemonicTip: '기본 원칙 준수!'
+          };
+        }
+
+        const poolLen = pool.length;
+        const cycle = Math.floor(safeIdx / poolLen);
+        const entryIdx = (safeIdx + (cycle * 7)) % poolLen;
+        const entry = pool[entryIdx];
+        const topic = topics[safeIdx % topics.length];
+
+        if (entry.kind === 'full') {
+          const base = entry.data;
+          let opts = base.options.slice();
+          let ansIdx = Number.isInteger(base.ans) ? base.ans : 0;
+          if (cycle > 0) {
+            // 한 바퀴 초과 시 다른 문항 정답을 오답 보기로 섞어 동일 보기 반복 방지
+            const altWrongs = [];
+            for (let k = 1; k <= poolLen && altWrongs.length < 3; k++) {
+              const other = pool[(entryIdx + k * 5) % poolLen];
+              const otherAns = other.kind === 'full' ? (other.data.answerText || other.data.options[other.data.ans || 0]) : other.data.opt;
+              if (otherAns && normalizeConceptKey(otherAns) !== normalizeConceptKey(base.answerText || opts[ansIdx])) {
+                if (!altWrongs.some(w => normalizeConceptKey(w) === normalizeConceptKey(otherAns))) altWrongs.push(otherAns);
+              }
+            }
+            if (altWrongs.length === 3) {
+              opts = [opts[ansIdx], ...altWrongs];
+              ansIdx = 0;
+            }
+          }
+          const shuffled = ensureUniqueOptionsAndShuffle(opts, ansIdx, safeIdx + certSeedOffset);
           return {
             ...base,
             domain: domainKey,
             certName: safeCert,
-            year: `${yearNum}년 제${roundNum}회 · ${safeCert} (${item.concept}) · ${isExtendedBatch ? '업그레이드 ~2,000문항' : '920제+'}`,
-            q: stemText,
-            blankQ: `[${safeCert}] ${item.stem.replace(/\?$/, '')} → 핵심 정답은 [        ]이다.`,
-            options: opts,
-            ans: ansSlot,
-            answerText: item.opt,
-            exp: `[${safeCert} · ${item.concept}] ${item.exp}`,
-            optionAnalysis: opts.map((o, idx) =>
-              idx === ansSlot
-                ? `${['①','②','③','④'][idx]} [정답] ${o} — ${item.exp}`
-                : `${['①','②','③','④'][idx]} [오답] ${o} — 해당 문항의 핵심 기준(${item.opt})과 구별되는 오답입니다.`
-            ),
-            deepContext: `${safeCert} 시험에서 '${item.concept}' 주제는 다른 시대·유형 선지와 섞어 출제되므로 핵심 키워드(${item.opt})를 정확히 구분해야 합니다.`,
-            mnemonicTip: `${item.concept} = ${item.opt}!`
+            conceptKey: entry.conceptKey,
+            year: `${yearNum}년 제${roundNum}회 · ${safeCert} (${topic}) · ${isExtendedBatch ? '업그레이드(~2,000문항)' : '920제+'}`,
+            options: shuffled.options,
+            ans: shuffled.ans
           };
         }
 
-        const angleIdx = (qIdx + cycle * 5) % 11;
-        const qTemplates = [
-          `[${safeCert} · ${topic}] ${facet} 관점에서 '${base.answerText}' 개념을 올바르게 적용한 설명은?`,
-          `[${safeCert} · ${topic}] 실전 시험에서 ${facet} 유형으로 출제될 때 가장 타당한 기준은?`,
-          `[${safeCert} · ${topic}] 다음 중 ${topic}의 ${facet}에 관한 설명으로 가장 옳은 것은?`,
-          `[${safeCert} · ${topic}] '${base.answerText}'와 관련하여 ${facet} 단계에서 반드시 준수해야 할 원칙은?`,
-          `[${safeCert} · ${topic}] ${facet} 상황에서 오답 선지를 가려내기 위한 핵심 판단 기준으로 옳은 것은?`,
-          `[${safeCert} · ${topic}] 최근 출제 경향상 ${topic}(${facet}) 영역에서 정답으로 연결되는 핵심 요건은?`,
-          `[${safeCert} · ${topic}] ${facet} 점검 시 '${base.answerText}' 기준에 부합하는 올바른 처리 방법은?`,
-          `[${safeCert} · ${topic}] 다음 중 ${topic} 수행 과정의 ${facet}에 대한 설명으로 타당한 것은?`,
-          `[${safeCert} · ${topic}] ${facet} 문제에서 빈출되는 '${base.answerText}' 원리의 정확한 해석은?`,
-          `[${safeCert} · ${topic}] ${safeCert} 대비 ${topic} 단원의 ${facet} 핵심 요약으로 가장 적절한 것은?`,
-          `[${safeCert} · ${topic}] 실무 및 기출 변형(${facet})에서 ${topic}의 표준 절차로 옳은 것은?`
+        const item = entry.data;
+        const subFacets = [
+          '핵심 개념', '실전 적용', '판단 기준', '법령·표준',
+          '오류 판별', '비교 분석', '심화 응용'
         ];
-
-        const blankTemplates = [
-          `[${safeCert}] ${topic}(${facet}) 수행 시 적용해야 하는 핵심 개념은 [        ]이다.`,
-          `[${safeCert}] ${facet} 관점에서 ${topic}의 표준 기준이 되는 핵심 용어는 [        ]이다.`,
-          `[${safeCert}] ${topic} 단원의 ${facet} 문제를 해결할 때 반드시 떠올려야 할 정답 키워드는 [        ]이다.`,
-          `[${safeCert}] 다음 ${topic}(${facet}) 설명에서 빈칸에 들어갈 필수 원리는 [        ]이다.`
-        ];
-
-        const correctOpt = `${topic}(${facet}) 핵심 기준: ${base.answerText} 원칙을 정확히 적용한다.`;
-        const wrong1 = `${topic}의 ${facet}에서 예외 조건만 적용하고 필수 검증을 생략한다.`;
-        const wrong2 = `${base.answerText} 기준을 배제한 채 구버전 규정을 임의로 유지한다.`;
-        const wrong3 = `${safeCert} 출제 범위와 무관한 타 분야 수치를 그대로 대입한다.`;
-        const ansSlot = (qIdx + angleIdx) % 4;
-        const opts = [wrong1, wrong2, wrong3];
-        opts.splice(ansSlot, 0, correctOpt);
+        const vFacet = subFacets[(cycle + Math.floor(safeIdx / poolLen)) % subFacets.length];
+        let rawWrongs = item.w.slice();
+        if (cycle > 0) {
+          // 고회차 순환 시 보기가 그대로 반복되지 않도록 같은 풀의 다른 정답/보기와 교차 교체
+          const rotatedWrongs = [];
+          for (let k = 1; k <= poolLen && rotatedWrongs.length < 3; k++) {
+            const other = pool[(entryIdx + k * 3 + cycle) % poolLen];
+            const candidate = other.kind === 'full' ? (other.data.answerText || other.data.options[other.data.ans || 0]) : other.data.opt;
+            if (candidate && normalizeConceptKey(candidate) !== normalizeConceptKey(item.opt)) {
+              if (!rotatedWrongs.some(w => normalizeConceptKey(w) === normalizeConceptKey(candidate))) {
+                rotatedWrongs.push(candidate);
+              }
+            }
+          }
+          if (rotatedWrongs.length === 3) rawWrongs = rotatedWrongs;
+        }
+        const combinedOpts = [item.opt, ...rawWrongs];
+        const shuffled = ensureUniqueOptionsAndShuffle(combinedOpts, 0, safeIdx + certSeedOffset + cycle);
+        const stemText = cycle === 0
+          ? `[${safeCert}] ${item.stem}`
+          : `[${safeCert} · ${vFacet}] ${item.stem}`;
 
         return {
-          ...base,
           domain: domainKey,
           certName: safeCert,
-          year: `${yearNum}년 제${roundNum}회 · ${safeCert} (${isExtendedBatch ? '업그레이드 ~2,000문항 확장' : '920문제+'})`,
-          q: qTemplates[angleIdx],
-          blankQ: blankTemplates[(qIdx + cycle) % blankTemplates.length],
-          options: opts,
-          ans: ansSlot,
-          answerText: base.answerText,
-          exp: `[${safeCert}] ${topic}(${facet}) 영역의 핵심은 '${base.answerText}' 기준에 부합하는 표준 절차 적용입니다. ${base.exp}`,
-          optionAnalysis: [
-            `① 선지 검토: 예외 조항만으로 필수 절차를 생략할 수 없습니다.`,
-            `② 선지 검토: 최신 ${safeCert} 출제 기준과 맞지 않는 변형 오답입니다.`,
-            `③ 선지 검토: 해당 과목의 공식·기준과 무관한 오답 선지입니다.`,
-            `④ 정답 요약: 정답은 ${ansSlot + 1}번이며, ${topic}(${facet})의 핵심 원리(${base.answerText})를 정확히 적용한 설명입니다.`
-          ],
-          deepContext: `${safeCert}의 ${topic}(${facet}) 단원은 매년 출제 빈도가 높으며, 특히 ${base.answerText}의 적용 범위와 예외 조건을 뒤바꾼 선지가 자주 등장합니다.`,
-          mnemonicTip: base.mnemonicTip
+          conceptKey: item.concept || item.opt,
+          year: `${yearNum}년 제${roundNum}회 · ${safeCert} (${item.concept}) · ${isExtendedBatch ? '업그레이드(~2,000문항)' : '920제+'}`,
+          q: stemText,
+          blankQ: `[${safeCert}] ${item.stem.replace(/\?$/, '')} → 핵심 정답은 [        ]이다.`,
+          options: shuffled.options,
+          ans: shuffled.ans,
+          answerText: item.opt,
+          exp: `[${safeCert} · ${item.concept}] ${item.exp}`,
+          optionAnalysis: shuffled.options.map((o, idx) =>
+            idx === shuffled.ans
+              ? `${['①','②','③','④'][idx]} [정답] ${o} — ${item.exp}`
+              : `${['①','②','③','④'][idx]} [오답] ${o} — 해당 문항의 핵심 기준(${item.opt})과 구별되는 오답입니다.`
+          ),
+          deepContext: `${safeCert} 시험에서 '${item.concept}' 주제는 다른 시대·유형 선지와 섞어 출제되므로 핵심 키워드(${item.opt})를 정확히 구분해야 합니다.`,
+          mnemonicTip: `${item.concept} = ${item.opt}!`
         };
       }
 
@@ -5339,39 +5535,136 @@
         } catch (e) {}
       }
 
-      const NO_REPEAT_ANS_WINDOW = 30;
+      function assignNonRepeatingYearRound(q, recentYrSet, lastYearNum, lastRoundNum, seed) {
+        if (!q || !q.year) return q;
+        const cur = extractYearRoundFromBadge(q.year);
+        const needsReplace = !cur.key
+          || recentYrSet.has(cur.key)
+          || (lastYearNum && cur.yearNum === lastYearNum)
+          || (lastRoundNum && cur.roundNum === lastRoundNum);
+        if (!needsReplace) return q;
+
+        // 1순위: 최근 35문제에 없고, 직전 년도·회차와도 모두 다른 조합
+        // 2순위: 최근 35문제에 없는 조합
+        let best = null;
+        let fallbackNo35 = null;
+        const totalY = EXAM_YEARS_POOL.length;
+        const totalR = EXAM_ROUNDS_POOL.length;
+        for (let i = 0; i < totalY * totalR; i++) {
+          const yNum = EXAM_YEARS_POOL[(i * 7 + Math.abs(seed)) % totalY];
+          const rNum = EXAM_ROUNDS_POOL[(Math.floor(i / totalY) + i + Math.abs(seed)) % totalR];
+          const k = `${yNum}-${rNum}`;
+          if (!recentYrSet.has(k)) {
+            if (!fallbackNo35) fallbackNo35 = { yNum, rNum };
+            if (yNum !== lastYearNum && rNum !== lastRoundNum) {
+              best = { yNum, rNum };
+              break;
+            }
+          }
+        }
+        const picked = best || fallbackNo35;
+        if (picked) {
+          return {
+            ...q,
+            year: String(q.year).replace(/\d{4}년\s*제\d+회/, `${picked.yNum}년 제${picked.rNum}회`)
+          };
+        }
+        return q;
+      }
+
       function pickNonRepeatingQuestion(certName, startIdx) {
         const safeCert = certName || '9급 일반행정직';
         const hist = getRecentQHistory();
         const ansHist = getRecentAnsHistory();
+        const yrHist = getRecentYrHistory();
+        const topicHist = getRecentTopicHistory();
+        const optsHist = getRecentOptsHistory();
+
         const usedSet = new Set(hist);
-        const recentAnsSet30 = new Set(ansHist.slice(-NO_REPEAT_ANS_WINDOW));
-        const recentAnsSet10 = new Set(ansHist.slice(-10));
+        const recentAnsSet = new Set(ansHist.slice(-NO_REPEAT_ANS_WINDOW));
+        const recentAnsSet15 = new Set(ansHist.slice(-15));
+        const recentYrSet = new Set(yrHist.slice(-NO_REPEAT_YR_WINDOW));
         const lastAns = ansHist.length ? ansHist[ansHist.length - 1] : '';
+        const lastYrKey = yrHist.length ? yrHist[yrHist.length - 1] : '';
+        const [lastYearNum, lastRoundNum] = lastYrKey ? lastYrKey.split('-').map(Number) : [0, 0];
+
+        // 직전 3문제의 주제 토큰 및 직전 2문제의 보기 키워드 수집
+        const prevTopicSet = new Set();
+        topicHist.slice(-3).forEach(arr => (arr || []).forEach(t => prevTopicSet.add(t)));
+        const prevOptSet = new Set();
+        optsHist.slice(-2).forEach(arr => (arr || []).forEach(o => prevOptSet.add(o)));
+        const prevOptTokens = new Set();
+        optsHist.slice(-2).forEach(arr => (arr || []).forEach(o => extractQuestionTokens(o).forEach(t => prevOptTokens.add(t))));
+
+        const poolLen = Math.max(1, getCombinedQuestionPool(safeCert).length);
         const totalPool = typeof EXTENDED_BANK_COUNT === 'number' ? EXTENDED_BANK_COUNT : 2000;
-        const maxProbe = Math.min(totalPool, 600);
-        let chosen = null;
-        let fallbackNoQDup10 = null;
-        let fallbackNoQDup = null;
+        const maxProbe = Math.min(totalPool, Math.max(poolLen * 2, 120));
+
+        let bestClean = null;        // 문제·정답·년도회차·유사문제·유사보기 모두 통과
+        let fallbackNoSimOpt = null; // 문제·정답·년도회차 통과, 유사보기만 약간 겹침
+        let fallbackNoDup35 = null;  // 문제·정답35 통과
+        let fallbackNoDup15 = null;  // 문제·정답15 통과
+        let fallbackNoQDup = null;   // 문제 중복만 회피
         let fallbackNotLast = null;
 
+        // 서로소 간격으로 풀을 골고루 탐색해 비슷한 주제가 연달아 나오지 않도록 분산
+        const jumpStep = poolLen > 7 ? 7 : 1;
+        const baseStart = Math.max(0, Number(startIdx) || 0);
+
         for (let probe = 0; probe < maxProbe; probe++) {
-          const candidateIdx = (Math.max(0, startIdx) + probe) % totalPool;
+          const candidateIdx = (baseStart + probe * jumpStep) % totalPool;
           const q = getQuestionSafely(safeCert, candidateIdx);
           const sig = getQuestionSignature(q);
           const ansSig = getQuestionConceptSignature(q);
-          if (!usedSet.has(sig)) {
-            if (!fallbackNoQDup && ansSig !== lastAns) fallbackNoQDup = q;
-            if (!fallbackNoQDup10 && !recentAnsSet10.has(ansSig)) fallbackNoQDup10 = q;
-            if (!recentAnsSet30.has(ansSig)) {
-              chosen = q;
-              break;
-            }
-          } else if (!fallbackNotLast && ansSig !== lastAns) {
-            fallbackNotLast = q;
+          const yr = extractYearRoundFromBadge(q.year);
+
+          if (usedSet.has(sig)) {
+            if (!fallbackNotLast && ansSig !== lastAns) fallbackNotLast = q;
+            continue;
+          }
+
+          if (!fallbackNoQDup && ansSig !== lastAns) fallbackNoQDup = q;
+          if (!fallbackNoDup15 && !recentAnsSet15.has(ansSig)) fallbackNoDup15 = q;
+          if (recentAnsSet.has(ansSig)) continue;
+          if (!fallbackNoDup35) fallbackNoDup35 = q;
+
+          // 유사문제 체크: 직전 3문제와 주제 키워드가 2개 이상 겹치는지 확인
+          const curTokens = extractQuestionTokens(`${q.conceptKey || ''} ${q.answerText || ''} ${normalizeQTextForDedup(q.q)}`);
+          let topicOverlap = 0;
+          for (const t of curTokens) {
+            if (prevTopicSet.has(t)) topicOverlap++;
+          }
+          const hasSimilarTopic = topicOverlap >= 2;
+
+          // 유사보기 체크: 직전 2문제의 보기와 똑같거나 핵심 키워드가 겹치는 보기가 있는지 확인
+          const curOpts = Array.isArray(q.options) ? q.options : [];
+          let hasSimilarOpt = false;
+          for (const o of curOpts) {
+            const ok = normalizeConceptKey(o);
+            if (ok && prevOptSet.has(ok)) { hasSimilarOpt = true; break; }
+            const oToks = extractQuestionTokens(o);
+            if (oToks.some(t => prevOptTokens.has(t))) { hasSimilarOpt = true; break; }
+          }
+
+          // 년도·회차 중복 체크
+          const yrConflict = (yr.key && recentYrSet.has(yr.key))
+            || (lastYearNum && yr.yearNum === lastYearNum)
+            || (lastRoundNum && yr.roundNum === lastRoundNum);
+
+          if (!hasSimilarTopic && !hasSimilarOpt && !yrConflict) {
+            bestClean = q;
+            break;
+          }
+          if (!hasSimilarTopic && !hasSimilarOpt && !fallbackNoSimOpt) {
+            fallbackNoSimOpt = q;
+          } else if (!hasSimilarTopic && !yrConflict && !fallbackNoSimOpt) {
+            fallbackNoSimOpt = q;
           }
         }
-        if (!chosen) chosen = fallbackNoQDup10 || fallbackNoQDup || fallbackNotLast || getQuestionSafely(safeCert, Math.max(0, startIdx) % totalPool);
+
+        let chosen = bestClean || fallbackNoSimOpt || fallbackNoDup35 || fallbackNoDup15 || fallbackNoQDup || fallbackNotLast || getQuestionSafely(safeCert, baseStart % totalPool);
+        // 최종 방어선: 30~35문제 이내 같은 (기출년도, 회차) 및 직전 동일 년도/회차 절대 차단
+        chosen = assignNonRepeatingYearRound(chosen, recentYrSet, lastYearNum, lastRoundNum, baseStart);
         recordRecentQuestion(chosen);
         recordRecentAnswer(chosen);
         return chosen;
